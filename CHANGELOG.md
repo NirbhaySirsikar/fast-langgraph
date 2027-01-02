@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RustSQLiteLLMCache.contains` now ignores entries older than `max_age_seconds`, so it agrees with `get` ([#106](https://github.com/neul-labs/fast-langgraph/issues/106)).
 - `@cached`, `RustFunctionCache` and `RustTTLCache` treat the same keyword arguments in a different order as the same call ([#78](https://github.com/neul-labs/fast-langgraph/issues/78)).
 - `apply_writes_batch` now raises `TypeError` for a write that is not a dictionary, naming its index and type. It used to skip the write, so `(channel, value)` tuples were ignored without an error ([#85](https://github.com/neul-labs/fast-langgraph/issues/85)).
+- `deep_merge_dicts` now raises `RecursionError` when the dictionaries contain themselves or are nested more than 1000 levels deep. It used to crash the Python process ([#86](https://github.com/neul-labs/fast-langgraph/issues/86)).
 
 ### Added
 - `GraphProfiler` accepts an optional OpenTelemetry tracer for run and node spans ([#102](https://github.com/neul-labs/fast-langgraph/issues/102)).
