@@ -55,6 +55,40 @@ def test_deep_merge_dicts():
     assert result == {"a": {"b": 1, "c": 3, "e": 4}, "d": 3, "f": 5}
 
 
+def _nested(depth, leaf):
+    """A dict nested ``depth`` levels deep, with ``leaf`` in the innermost one."""
+    nested = leaf
+    for _ in range(depth - 1):
+        nested = {"child": nested}
+    return nested
+
+
+def test_deep_merge_self_referential_dicts():
+    """Dicts that contain themselves raise instead of crashing the process."""
+    base = {"a": 1}
+    base["self"] = base
+    updates = {"b": 2}
+    updates["self"] = updates
+
+    with pytest.raises(RecursionError, match="contain themselves"):
+        deep_merge_dicts(base, updates)
+
+    # Only one of them being cyclic is fine: the merge ends with the other one.
+    result = deep_merge_dicts(base, {"self": {"b": 2}})
+    assert result["self"]["b"] == 2
+    assert result["self"]["self"] is base
+
+
+def test_deep_merge_depth_limit():
+    result = deep_merge_dicts(_nested(1000, {"a": 1}), _nested(1000, {"b": 2}))
+    for _ in range(999):
+        result = result["child"]
+    assert result == {"a": 1, "b": 2}
+
+    with pytest.raises(RecursionError, match="more than 1000 levels"):
+        deep_merge_dicts(_nested(1001, {"a": 1}), _nested(1001, {"b": 2}))
+
+
 def test_deep_merge_replaces_non_dicts():
     """Test that deep merge replaces values when not both dicts."""
     base = {"a": {"b": 1}, "c": 2}
@@ -123,6 +157,23 @@ def test_apply_writes_batch():
 
     # Last write wins for each key
     assert result == {"count": 3, "name": "test", "items": []}
+
+
+@pytest.mark.parametrize(
+    "writes, message",
+    [
+        ([("a", 1)], r"writes\[0\] must be a dictionary, not tuple"),
+        ([{"a": 1}, None], r"writes\[1\] must be a dictionary, not NoneType"),
+    ],
+)
+def test_apply_writes_batch_rejects_non_dict_writes(writes, message):
+    """Test that a write that is not a dict is an error, not skipped."""
+    state = {"a": 0}
+
+    with pytest.raises(TypeError, match=message):
+        apply_writes_batch(state, writes)
+
+    assert state == {"a": 0}
 
 
 def test_states_equal_identical():

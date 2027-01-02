@@ -1,7 +1,7 @@
+use hashlink::LruCache;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 /// Fast function result caching with LRU eviction
@@ -16,11 +16,20 @@ struct CachedResult {
     timestamp: f64,
 }
 
+/// Keyword arguments as `(name, value)` pairs sorted by name.
+///
+/// Pickling a dict keeps its insertion order, so without this `f(a=1, b=2)`
+/// and `f(b=2, a=1)` would get different cache keys.
+fn sorted_kwargs(kwargs: &PyDict) -> PyResult<&PyList> {
+    let items = kwargs.items();
+    items.sort()?;
+    Ok(items)
+}
+
 /// Function result cache with LRU eviction
 #[pyclass(name = "RustFunctionCache")]
 pub struct RustFunctionCache {
-    cache: HashMap<u64, CachedResult>,
-    max_size: usize,
+    cache: LruCache<u64, CachedResult>,
     hits: usize,
     misses: usize,
 }
@@ -32,8 +41,7 @@ impl RustFunctionCache {
     #[pyo3(signature = (max_size=1000))]
     fn new(max_size: usize) -> Self {
         RustFunctionCache {
-            cache: HashMap::new(),
-            max_size,
+            cache: LruCache::new(max_size),
             hits: 0,
             misses: 0,
         }
@@ -51,7 +59,7 @@ impl RustFunctionCache {
 
         // Hash kwargs if present
         if let Some(kw) = kwargs {
-            let serialized: &PyBytes = dumps.call1((kw,))?.downcast()?;
+            let serialized: &PyBytes = dumps.call1((sorted_kwargs(kw)?,))?.downcast()?;
             serialized.as_bytes().hash(&mut hasher);
         }
 
@@ -99,14 +107,6 @@ impl RustFunctionCache {
         let dumps = pickle.getattr("dumps")?;
         let serialized: &PyBytes = dumps.call1((result,))?.downcast()?;
 
-        // LRU eviction if cache is full
-        if self.cache.len() >= self.max_size && !self.cache.contains_key(&hash) {
-            // Find least recently used (lowest hits)
-            if let Some((&key_to_remove, _)) = self.cache.iter().min_by_key(|(_, v)| v.hits) {
-                self.cache.remove(&key_to_remove);
-            }
-        }
-
         // Get current timestamp
         let time = py.import("time")?;
         let timestamp: f64 = time.getattr("time")?.call0()?.extract()?;
@@ -135,7 +135,7 @@ impl RustFunctionCache {
     fn stats(&self, py: Python) -> PyResult<PyObject> {
         let stats = PyDict::new(py);
         stats.set_item("size", self.cache.len())?;
-        stats.set_item("max_size", self.max_size)?;
+        stats.set_item("max_size", self.cache.capacity())?;
         stats.set_item("hits", self.hits)?;
         stats.set_item("misses", self.misses)?;
 
@@ -177,7 +177,7 @@ impl RustFunctionCache {
         Ok(format!(
             "RustFunctionCache(size={}/{}, hits={}, misses={}, hit_rate={:.2}%)",
             self.cache.len(),
-            self.max_size,
+            self.cache.capacity(),
             self.hits,
             self.misses,
             if self.hits + self.misses > 0 {
@@ -273,8 +273,7 @@ impl CachedDecorator {
 /// Time-based cache that invalidates entries after TTL
 #[pyclass(name = "RustTTLCache")]
 pub struct RustTTLCache {
-    cache: HashMap<u64, CachedResult>,
-    max_size: usize,
+    cache: LruCache<u64, CachedResult>,
     ttl: f64, // Time to live in seconds
     hits: usize,
     misses: usize,
@@ -287,8 +286,7 @@ impl RustTTLCache {
     #[pyo3(signature = (max_size=1000, ttl=3600.0))]
     fn new(max_size: usize, ttl: f64) -> Self {
         RustTTLCache {
-            cache: HashMap::new(),
-            max_size,
+            cache: LruCache::new(max_size),
             ttl,
             hits: 0,
             misses: 0,
@@ -305,7 +303,7 @@ impl RustTTLCache {
         serialized.as_bytes().hash(&mut hasher);
 
         if let Some(kw) = kwargs {
-            let serialized: &PyBytes = dumps.call1((kw,))?.downcast()?;
+            let serialized: &PyBytes = dumps.call1((sorted_kwargs(kw)?,))?.downcast()?;
             serialized.as_bytes().hash(&mut hasher);
         }
 
@@ -364,13 +362,6 @@ impl RustTTLCache {
         let dumps = pickle.getattr("dumps")?;
         let serialized: &PyBytes = dumps.call1((result,))?.downcast()?;
 
-        // LRU eviction if full
-        if self.cache.len() >= self.max_size && !self.cache.contains_key(&hash) {
-            if let Some((&key_to_remove, _)) = self.cache.iter().min_by_key(|(_, v)| v.hits) {
-                self.cache.remove(&key_to_remove);
-            }
-        }
-
         let time = py.import("time")?;
         let timestamp: f64 = time.getattr("time")?.call0()?.extract()?;
 
@@ -398,7 +389,7 @@ impl RustTTLCache {
     fn stats(&self, py: Python) -> PyResult<PyObject> {
         let stats = PyDict::new(py);
         stats.set_item("size", self.cache.len())?;
-        stats.set_item("max_size", self.max_size)?;
+        stats.set_item("max_size", self.cache.capacity())?;
         stats.set_item("ttl", self.ttl)?;
         stats.set_item("hits", self.hits)?;
         stats.set_item("misses", self.misses)?;

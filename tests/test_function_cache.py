@@ -100,11 +100,12 @@ def test_rust_function_cache_lru_eviction():
 
     assert len(cache) == 3
 
-    # Access entry 1 and 2 to increase their hit count
+    # Access entries 1 and 2, leaving 3 least recently used.
     cache.get((1,))
     cache.get((2,))
 
-    # Adding a 4th entry should evict entry 3 (lowest hits)
+    # Checking membership must not promote entry 3.
+    assert cache.contains((3,))
     cache.put((4,), "result_4")
 
     assert len(cache) == 3
@@ -175,6 +176,37 @@ def test_cached_decorator_with_kwargs():
     result3 = function_with_kwargs(1, y=5, z=3)
     assert result3 == 9
     assert call_count == 2
+
+
+def test_cached_decorator_ignores_kwarg_order():
+    """The same keyword arguments in another order are the same call."""
+    calls = []
+
+    @cached
+    def func(a, b):
+        calls.append((a, b))
+        return a - b
+
+    assert func(a=1, b=2) == -1
+    assert func(b=2, a=1) == -1
+    assert calls == [(1, 2)]
+    assert func.cache_stats()["hits"] == 1
+
+    # Swapped values are still a different call
+    assert func(a=2, b=1) == 1
+    assert calls == [(1, 2), (2, 1)]
+
+
+@pytest.mark.parametrize("cache_class", [RustFunctionCache, RustTTLCache])
+def test_cache_key_ignores_kwarg_order(cache_class):
+    """Both caches find an entry whatever the order of the keyword arguments."""
+    cache = cache_class(max_size=100)
+    # The values can't be compared with each other; only the names are sorted
+    cache.put((), "result", {"a": 1, "b": None, "c": {"x": 1}})
+
+    reordered = {"c": {"x": 1}, "a": 1, "b": None}
+    assert cache.get((), reordered) == "result"
+    assert cache.get((), {"a": None, "b": 1, "c": {"x": 1}}) is None
 
 
 def test_cached_decorator_stats():
@@ -311,6 +343,25 @@ def test_ttl_cache_expiration():
     assert result is None
 
 
+def test_ttl_hit_refreshes_recency_without_extending_lifetime(monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    cache = RustTTLCache(max_size=2, ttl=10)
+    cache.put((1,), "first")
+    cache.put((2,), "second")
+
+    now += 8
+    assert cache.get((1,)) == "first"
+    cache.put((3,), "third")
+    assert cache.get((2,)) is None
+    assert cache.get((1,)) == "first"
+
+    now += 3
+    assert cache.get((1,)) is None
+    assert cache.get((3,)) == "third"
+    assert cache.stats()["size"] == 1
+
+
 def test_ttl_cache_cleanup():
     """Test manual cleanup of expired entries."""
     cache = RustTTLCache(max_size=100, ttl=0.1)
@@ -362,11 +413,11 @@ def test_ttl_cache_lru_eviction():
     cache.put((2,), "result_2")
     cache.put((3,), "result_3")
 
-    # Access some entries to increase hit count
+    # Refresh the recency of entries 1 and 2.
     cache.get((1,))
     cache.get((2,))
 
-    # Add 4th entry - should evict least used (entry 3)
+    # The least recently used entry is now 3.
     cache.put((4,), "result_4")
 
     assert cache.get((1,)) == "result_1"
