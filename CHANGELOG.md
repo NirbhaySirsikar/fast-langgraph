@@ -24,16 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@cached` works on methods; the instance is part of the cache key. A cached callable stored as a class attribute is now bound to the instance too, like a plain function; use `staticmethod` to avoid that ([#118](https://github.com/neul-labs/fast-langgraph/pull/118)).
 - `@cached` no longer stores the result of a call that changes its arguments, which could return a stale result later ([#118](https://github.com/neul-labs/fast-langgraph/pull/118)).
 - `RustSQLiteLLMCache.contains` now ignores entries older than `max_age_seconds`, so it agrees with `get` ([#106](https://github.com/neul-labs/fast-langgraph/issues/106)).
+- `apply_writes_batch` now raises `TypeError` for a write that is not a dictionary, naming its index and type. It used to skip the write, so `(channel, value)` tuples were ignored without an error ([#85](https://github.com/neul-labs/fast-langgraph/issues/85)).
 - `examples/basic_usage.py` and `examples/monkeypatch_example.py` run again: the new smoke test caught a `LastValueChannel()` call with no channel type and a `Pregel()` call that LangGraph 1.x rejects ([#131](https://github.com/neul-labs/fast-langgraph/issues/131)).
 
 ### Added
-- A CI job runs every example in `examples/` in a subprocess, so the examples new users copy cannot drift from the API ([#131](https://github.com/neul-labs/fast-langgraph/issues/131)).
-- `@cached`, `RustFunctionCache` and `RustTTLCache` treat the same keyword arguments in a different order as the same call ([#78](https://github.com/neul-labs/fast-langgraph/issues/78)).
-- `apply_writes_batch` now raises `TypeError` for a write that is not a dictionary, naming its index and type. It used to skip the write, so `(channel, value)` tuples were ignored without an error ([#85](https://github.com/neul-labs/fast-langgraph/issues/85)).
-- `deep_merge_dicts` now raises `RecursionError` when the dictionaries contain themselves or are nested more than 1000 levels deep. It used to crash the Python process ([#86](https://github.com/neul-labs/fast-langgraph/issues/86)).
-
-### Added
 - `GraphProfiler` accepts an optional OpenTelemetry tracer for run and node spans ([#102](https://github.com/neul-labs/fast-langgraph/issues/102)).
+- A CI job runs every example in `examples/` in a subprocess, so the examples new users copy cannot drift from the API ([#131](https://github.com/neul-labs/fast-langgraph/issues/131)).
 - Tests for LangGraph's Functional API (`@entrypoint`, `@task`) with `RustCheckpointSaver`, with and without the shim ([#125](https://github.com/neul-labs/fast-langgraph/issues/125)).
 
 ### Changed
